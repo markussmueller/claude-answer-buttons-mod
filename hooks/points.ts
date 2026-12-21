@@ -156,7 +156,10 @@ export function eitherOr(text: string): Choice[] {
   // A short list after the colon, open question or not: "Which one: D2 or
   // D1?", "Where shall we start: Billing, Home, or something else?".
   if (lead !== asked && /\s(?:or|oder)\s/i.test(lead)) {
-    const items = lead.split(/,\s+(?:or|oder)\s+|,\s+|\s+(?:or|oder)\s+/i).map(tidy)
+    // "no, keep it as is, or yes, add it": a bare yes or no opens a side,
+    // so only ", or" splits it.
+    const all = lead.split(/,\s+(?:or|oder)\s+|,\s+|\s+(?:or|oder)\s+/i).map(tidy)
+    const items = all.some(p => /^(?:yes|no|ja|nein)$/i.test(p)) ? lead.split(/,\s+(?:or|oder)\s+/i).map(tidy) : all
     if (items.length >= 2 && items.length <= 6 && items.every(p => p !== '' && p.split(/\s+/).length <= 5)) {
       return items.map((p, i) => ({ label: String.fromCharCode(65 + i), text: p }))
     }
@@ -378,11 +381,12 @@ export function findPoints(markdown: string): Point[] {
       numbered?.[2] ?? bold?.[1] ?? (led !== null ? `${led[1]} ${led[2]}` : undefined) ??
       (label !== null ? `${(label[1] ?? '').replace(/[\s.,;:]+$/, '')}: ${label[2]}` : undefined)
     let ask = body === undefined ? null : askOf(body)
-    // A plain last line counts when it spells out its choices ("Release it?
-    // A: yes, B: not yet."); a bare closing question is left to the app.
+    // A plain last line asks too ("Merge PR 63 into main?"): the app's own
+    // buttons for a closing question vanish with the next reply, these stay,
+    // so a missed one can still be answered by scrolling up (21 Dec
+    // 2026). An open one ("Which page next?") still gets no row.
     if (ask === null && body === undefined && i === lastLine && !/^\s*(?:[-*>|#]|\d+[.)])/.test(line)) {
-      const last = askOf(line)
-      if (last !== null && (last.choices.length > 0 || markedChoices(last.question).length > 0 || inlineChoices(last.question).length > 0)) ask = last
+      ask = askOf(line)
     }
     if (ask !== null) {
       const id = numbered?.[1] ?? `Q${++unnumbered}`

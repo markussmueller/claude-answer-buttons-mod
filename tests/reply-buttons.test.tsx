@@ -631,8 +631,16 @@ test('bulleted bold questions, a bold label on the last line, and a plain last l
     'A* yes, live after one Codex review',
     'B not yet',
   ])
-  // A bare closing question on a plain line is the app's, not ours.
-  expect(findPoints('Done.\n\nMerge PR 12 into main?')).toEqual([])
+  // A bare closing question on a plain line gets Yes / No that stay, unlike
+  // the app's own; an open one is typed, and a question mid-reply is prose.
+  expect(findPoints('Done.\n\nMerge PR 12 into main?').map(p => p.isYesNo)).toEqual([true])
+  expect(row('Done.\n\nSend it as is, or change it first?')[0]?.[1]).toEqual(['A Send it as is', 'B Change it first'])
+  expect(findPoints('Done.\n\nWhich page shall we tackle next?')).toEqual([])
+  expect(row('Done.\n\nShould the notice also name the second account: no, keep it as is, or yes, add it?')[0]?.[1]).toEqual([
+    'A No, keep it as is',
+    'B Yes, add it',
+  ])
+  expect(findPoints('Does this change widen it?\n\nThe rest is done.')).toEqual([])
 })
 
 test('long choices: an aside in brackets goes, a version code stays', () => {

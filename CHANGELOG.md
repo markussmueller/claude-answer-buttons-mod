@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org).
 
+## 1.5.1, 2026-12-21
+
+- A plain closing question ("Merge PR 12 into main?") gets buttons too. The app's own buttons for a closing question go away once the next reply comes in; these stay, so you can scroll up and answer one you missed.
+- "No, keep it as is, or yes, add it?" splits into two buttons, not four.
+
 ## 1.5.0, 2026-12-21
 
 - Questions in the shapes chats actually write now get their buttons:
@@ -11,7 +16,7 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
   - a bold question in a bullet;
   - a bold label on the reply's last line;
   - a plain last line that spells out its choices.
-- Text after the "?" that is no list of choices is still a lead-in, and a bare plain closing question still draws nothing.
+- Text after the "?" that is no list of choices is still a lead-in.
 - A long choice drops its bracketed aside before it is cut ("Sidebar (my pick, …)" shows "Sidebar"), and a version code before a colon stays ("A1: the amount slides…").
 - "(recommended: no)" makes No the main button.
 
