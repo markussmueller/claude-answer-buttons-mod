@@ -11,6 +11,12 @@
 // - or with its choices inline, in the question after a colon ("Which name:
 //   1 `x`, 2 `y`?") or on the next line ("A: Send it · B: Wait"), numbers or
 //   letters in order, split by a comma, " · ", " / ", ";" or "or".
+// - or with its choices right after the "?" on the same line ("**Apply?** 1
+//   yes, 2 no", "**Raise it?** (recommended: yes)"): text after the "?" that
+//   is no such list stays a lead-in,
+// - or with its choices marked inside the question ("send it now (A), or wait
+//   (B)?"), or as a plain either/or ("Send it as is, or change it first?"),
+// - a bold label leading the reply's last line ("**Your call:** merge it?").
 // A choice marked "(recommended)" becomes the main button.
 // A ticket id in the question line (ABC-614, XY-742, B-12) becomes the reference
 // the answer carries; else the line's number, else Q1, Q2, ...
@@ -26,23 +32,35 @@ export type Point = {
   choices: Choice[]
   // False for "which/what/how ...?" and "this or that?": no Yes/No for those.
   isYesNo: boolean
+  // "(recommended: no)" after the "?" makes No the main button.
+  recommends?: 'no'
 }
 
-type Open = Point & { isNumbered: boolean }
+type Open = Point & { isNumbered: boolean; body: string }
 
 // Quoted text and tables are drafts or material for someone else, never a
 // question to the reader.
 const QUOTED_LINE = /^\s*>/
 const TABLE_LINE = /^\s*\|/
 const NUMBERED = /^\s*(?:[-*]\s+)?(?:\*\*)?(\d{1,2})[.)](?:\*\*)?\s+(.+)$/
-const BOLD_LINE = /^\s*\*\*(.+?)\*\*\s*$/
+// A bullet may lead it: "- **Which name: A x, B y?**".
+const BOLD_LINE = /^\s*(?:[-*]\s+)?\*\*(.+?)\*\*\s*$/
+// A line that opens with a bold question and goes on after it:
+// "**Apply?** 1 yes, 2 no". It asks only when what follows is its choices.
+const BOLD_LED = /^\s*(?:[-*]\s+)?\*\*([^*]+?\?[^*]*?)\*\*\s+(\S.*)$/
+// "**Your call, ABC-1462:** should the fix go live?" Only on the last line.
+const BOLD_LABEL = /^\s*\*\*([^*?]+?):?\*\*:?\s+(\S.*)$/
 // The letter needs a mark of its own: "A.", "A)", "A:", "A -", "**A**", `A`.
 // "A green run proves it." is a sentence, not option A.
 const OPTION =
   /^\s*(?:[-*]\s+)?(?:\*\*([A-H])[.):]?\*\*|`([A-H])`|([A-H])\s?[.):—–-])\s*[.):—–-]?\s*(?:\*\*)?(.+)$/
 // A numbered option line under an unnumbered question: "1. x", "2) y", "3: z".
 const NUMBERED_OPTION = /^\s*(?:[-*]\s+)?(?:\*\*)?([1-9])[.):](?:\*\*)?\s+(.+)$/
-const RECOMMENDED = /\s*\((?:recommended|empfohlen)\)/i
+// "(recommended)", "(empfohlen)", "(my pick)", also with a reason after it:
+// "(recommended if you never use it)".
+const RECOMMENDED = /\s*\((?:recommended|empfohlen|my pick|my recommendation|meine Empfehlung)\b[^)]*\)/i
+// A choice marked inside the question: "(A)", "(B, recommended)".
+const MARK = /\s*\(([A-H])(?:,\s*(recommended|empfohlen|my pick)\b[^)]*)?\)/g
 const BOARD_ID = /(?<![\w-])([A-Z]{1,4}-\d{1,6})\b/
 const FENCE = /^\s*(```|~~~)/
 const OPEN_WORDS =
@@ -71,8 +89,93 @@ function unquoted(text: string): string {
 // for a real question goes on the line below. One inside a quotation («Did you
 // fix it?») does not count.
 function asks(text: string): boolean {
-  const t = unquoted(text).replace(/\s*\([^)]*\)\s*$/, '').trim()
-  return /\?$/.test(t)
+  return askOf(text) !== null
+}
+
+// Quoted spans blanked to the same length: a "?" inside «…» is not seen, and
+// positions still match the plain text.
+function masked(t: string): string {
+  return t.replace(/«[^»]*»|„[^“”]*[“”]|“[^”]*”|"[^"]*"/g, m => ' '.repeat(m.length))
+}
+
+type Ask = { question: string; choices: Choice[]; recommends?: 'yes' | 'no' }
+
+// What a line asks, or null for a line that asks nothing. Text after the "?"
+// counts only when it is the question's choices ("1 yes, 2 no", "A x · B y")
+// or its recommendation ("(recommended: yes)"); else it is a lead-in.
+export function askOf(text: string): Ask | null {
+  const t = plain(text)
+  const m = masked(t)
+  const rec = /\?\s*\(\s*(?:recommended|empfohlen|my pick)\s*:\s*(yes|no|ja|nein)\s*\)\.?$/i.exec(t)
+  if (rec !== null) {
+    return { question: t.slice(0, rec.index + 1), choices: [], recommends: /^n/i.test(rec[1] ?? '') ? 'no' : 'yes' }
+  }
+  if (/\?$/.test(m.replace(/\s*\([^)]*\)\s*$/, '').trim())) return { question: t, choices: [] }
+  for (let i = m.indexOf('?'); i >= 0; i = m.indexOf('?', i + 1)) {
+    const after = t.slice(i + 1).trim()
+    const rec = /^\(?\s*(?:recommended|empfohlen|my pick)\s*:\s*(yes|no|ja|nein)\s*\)?\.?$/i.exec(after)
+    if (rec !== null) {
+      return { question: t.slice(0, i + 1), choices: [], recommends: /^n/i.test(rec[1] ?? '') ? 'no' : 'yes' }
+    }
+    const list = inlineList(after)
+    if (list.choices.length > 0 && list.at === 0) return { question: t.slice(0, i + 1), choices: list.choices }
+  }
+  return null
+}
+
+// "Should I send it (A, recommended), or wait (B)?": the marks name the
+// choices, the words before each mark are its text.
+export function markedChoices(text: string): Choice[] {
+  const t = plain(text)
+  const end = masked(t).lastIndexOf('?')
+  const q = end >= 0 ? t.slice(0, end) : t
+  const marks = [...q.matchAll(MARK)]
+  if (marks.length < 2 || marks.some((mk, i) => mk[1] !== String.fromCharCode(65 + i))) return []
+  const before = q.slice(0, marks[0]?.index ?? 0)
+  const colon = before.lastIndexOf(': ')
+  const lead = Math.max(colon >= 0 ? colon + 2 : 0, ...[...before.matchAll(/[.!]\s+(?=[A-ZÄÖÜ«"„(])/g)].map(s => s.index + s[0].length), 0)
+  let from = lead
+  return marks.map(mk => {
+    const text = tidy(q.slice(from, mk.index).replace(/^[\s,;]*(?:(?:or|oder)\s+)?/i, ''))
+    from = (mk.index ?? 0) + mk[0].length
+    const label = mk[1] as string
+    return mk[2] !== undefined ? { label, text, isRecommended: true } : { label, text }
+  }).filter(c => c.text !== '')
+}
+
+// "Send it as is, or change it first?": one choice per side. Only a closed
+// question split by ", or"; an open one ("Which page next: X, or Y?") is
+// typed, and "this or that" without a comma stays one sentence.
+export function eitherOr(text: string): Choice[] {
+  const t = unquoted(text)
+  const upTo = t.slice(0, t.indexOf('?'))
+  const asked = upTo.split(/[.!]\s+(?=[A-ZÄÖÜ«"„(])/).pop() ?? upTo
+  // "(yes, or keep the mini)": the brackets hold the choices.
+  const bracket = /\(([^()]*\s(?:or|oder)\s[^()]*)\)\s*$/i.exec(asked)
+  const lead = bracket !== null ? (bracket[1] ?? '') : asked.replace(/^.*?:\s+(?=\S)/, '')
+  // A short list after the colon, open question or not: "Which one: D2 or
+  // D1?", "Where shall we start: Billing, Home, or something else?".
+  if (lead !== asked && /\s(?:or|oder)\s/i.test(lead)) {
+    const items = lead.split(/,\s+(?:or|oder)\s+|,\s+|\s+(?:or|oder)\s+/i).map(tidy)
+    if (items.length >= 2 && items.length <= 6 && items.every(p => p !== '' && p.split(/\s+/).length <= 5)) {
+      return items.map((p, i) => ({ label: String.fromCharCode(65 + i), text: p }))
+    }
+  }
+  if (OPEN_WORDS.test(asked) || OPEN_WORDS.test(lead)) return []
+  const parts = lead.split(/,\s+(?:or|oder)\s+/i).map(tidy)
+  if (parts.length < 2 || parts.length > 4 || parts.some(p => p === '' || p.length > 160)) return []
+  return parts.map((p, i) => ({ label: String.fromCharCode(65 + i), text: p }))
+}
+
+// A side of an either/or as a button reads: "should I send both drafts" ->
+// "Send both drafts"; a ticket id in brackets goes, the quote keeps it.
+function tidy(part: string): string {
+  const t = part
+    .replace(/^(?:should|shall)\s+(?:I|we|this|it)\s+/i, '')
+    .replace(/\s*\((?:[A-Z]{1,4}-\d{1,6}(?:,\s*)?)+\)/g, '')
+    .replace(/[\s,;:]+$/, '')
+    .trim()
+  return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
 // "Which name: ..." and "ABC-614: which kit ...?" are both open: the open word
@@ -92,8 +195,12 @@ function choice(label: string, raw: string): Choice {
   const text = raw
     .replace(/[\s?.:,;·/]+$/, '')
     .replace(RECOMMENDED, '')
+    .replace(/^[\s:=–—-]+/, '')
+    .replace(/^(?:my recommendation|recommended|empfohlen)\s*:\s*/i, '')
     .trim()
-  return RECOMMENDED.test(raw) ? { label, text, isRecommended: true } : { label, text }
+  return RECOMMENDED.test(raw) || /^[\s:=–—-]*(?:my recommendation|recommended|empfohlen)\s*:/i.test(raw)
+    ? { label, text, isRecommended: true }
+    : { label, text }
 }
 
 // Choices written in one line: "1 `x`, 2 `y`", "A: x · B: y", "1) x or 2) y".
@@ -107,7 +214,8 @@ export function inlineChoices(line: string): Choice[] {
 // first choice, or 0 when the line is the list.
 function inlineList(t: string): { choices: Choice[]; at: number } {
   const none = { choices: [], at: t.length }
-  const first = /(?:^|:\s+)(?:\*\*)?([1A])(?:\*\*)?(?:[.):]\s*|\s+)(?=\S)/.exec(t)
+  // A choice's mark: "1.", "A)", "A:", "1 =", "A,", or a plain space.
+  const first = /(?:^|:\s+)(?:\*\*)?([1A])(?:\*\*)?(?:[.):=,]\s*|\s+=?\s*)(?=\S)/.exec(t)
   if (first === null) return none
   const isDigit = first[1] === '1'
   const labels: string[] = [first[1] as string]
@@ -118,7 +226,7 @@ function inlineList(t: string): { choices: Choice[]; at: number } {
     const next = isDigit ? String(n + 1) : String.fromCharCode(65 + n)
     if (n >= 9) break
     const sep = new RegExp(
-      `\\s*(?:,|;|\\s·|\\s/|\\s(?:or|oder))\\s+${next}(?:[.):]\\s*|\\s+)(?=\\S)`,
+      `\\s*(?:,|;|\\.|\\s·|\\s/|\\s(?:or|oder))\\s+(?:(?:or|oder)\\s+)?${next}(?:[.):=,]\\s*|\\s+=?\\s*)(?=\\S)`,
       'g',
     )
     sep.lastIndex = starts[n - 1] as number
@@ -130,7 +238,13 @@ function inlineList(t: string): { choices: Choice[]; at: number } {
   }
   if (labels.length < 2) return none
   ends.push(t.length)
-  return { choices: labels.map((label, i) => choice(label, t.slice(starts[i], ends[i]))), at: first.index }
+  // The last choice ends with its sentence: "2 no. My pick is 1." -> "no".
+  const last = t.slice(starts[starts.length - 1]).replace(/[.!]\s+(?=[A-ZÄÖÜ]).*$/, '')
+  ends[ends.length - 1] = (starts[starts.length - 1] as number) + last.length
+  const choices = labels.map((label, i) => choice(label, t.slice(starts[i], ends[i])))
+  // "1, 2 and 3 are done" is a count, not a list.
+  if (choices.some(c => !/\p{L}|\d/u.test(c.text))) return none
+  return { choices, at: first.index }
 }
 
 // "Set the limit: 1 yes (recommended), 2 not now?" -> "Set the limit".
@@ -160,6 +274,12 @@ export function buttonText(text: string, max = BUTTON_MAX): string {
   const colon = t.indexOf(':')
   const head = colon > 0 ? t.slice(0, colon).trim() : ''
   if (head !== '' && head.length <= max && (/\s/.test(head) || head.length >= 6)) return head
+  // A version code before the colon ("A1: the amount slides left …") keeps
+  // the code and shortens the rest.
+  if (/^[A-Z]\d{1,2}$/.test(head)) return `${head}: ${buttonText(t.slice(colon + 1), max - head.length - 2)}`
+  // An aside in brackets or after a dash goes first: "Sidebar (my pick, …)".
+  const aside = /\s(?:\(|[–—]\s)/.exec(t)
+  if (aside !== null && aside.index >= 6 && aside.index <= max) return t.slice(0, aside.index)
   const cut = t.slice(0, max - 1)
   const space = cut.lastIndexOf(' ')
   const words = (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:·/–—-]+$/, '')
@@ -177,14 +297,23 @@ export function findPoints(markdown: string): Point[] {
     // A row needs something to tap: written choices, or Yes / No for a
     // closed question. An open question without choices is answered by
     // typing, so a list of them (a report's open points) draws nothing.
+    // An either/or with no options under it gets one button per side.
+    // Not in a numbered list: those are often open points for someone else
+    // ("2. **Store it:** may the practice keep it, or only print it?").
+    if (open !== undefined && open.choices.length === 0 && !open.isYesNo && !open.isNumbered) {
+      open.choices = eitherOr(open.body)
+    }
     if (open !== undefined && (open.choices.length > 0 || open.isYesNo)) {
-      const { isNumbered: _n, ...point } = open
+      const { isNumbered: _n, body: _b, ...point } = open
       points.push(point)
     }
     open = undefined
   }
 
-  for (const raw of markdown.split('\n')) {
+  const lines = markdown.split('\n')
+  let lastLine = lines.length - 1
+  while (lastLine > 0 && (lines[lastLine] ?? '').trim() === '') lastLine -= 1
+  for (const [i, raw] of lines.entries()) {
     if (FENCE.test(raw)) {
       inFence = !inFence
       close()
@@ -238,17 +367,38 @@ export function findPoints(markdown: string): Point[] {
 
     const numbered = NUMBERED.exec(line)
     const bold = numbered === null ? BOLD_LINE.exec(line) : null
-    const body = numbered?.[2] ?? bold?.[1]
-    if (body !== undefined && asks(body)) {
+    const led = numbered === null && bold === null ? BOLD_LED.exec(line) : null
+    // A bold label asks only on the reply's last line, not bulleted: inside a
+    // report "**Risk:** does it widen the gap?" is a point for the reader.
+    const label =
+      numbered === null && bold === null && led === null && i === lastLine && !/^\s*[-*]\s/.test(line)
+        ? BOLD_LABEL.exec(line)
+        : null
+    const body =
+      numbered?.[2] ?? bold?.[1] ?? (led !== null ? `${led[1]} ${led[2]}` : undefined) ??
+      (label !== null ? `${(label[1] ?? '').replace(/[\s.,;:]+$/, '')}: ${label[2]}` : undefined)
+    let ask = body === undefined ? null : askOf(body)
+    // A plain last line counts when it spells out its choices ("Release it?
+    // A: yes, B: not yet."); a bare closing question is left to the app.
+    if (ask === null && body === undefined && i === lastLine && !/^\s*(?:[-*>|#]|\d+[.)])/.test(line)) {
+      const last = askOf(line)
+      if (last !== null && (last.choices.length > 0 || markedChoices(last.question).length > 0 || inlineChoices(last.question).length > 0)) ask = last
+    }
+    if (ask !== null) {
       const id = numbered?.[1] ?? `Q${++unnumbered}`
+      const q = ask.question
+      const marked = ask.choices.length > 0 ? [] : markedChoices(q)
+      const choices = ask.choices.length > 0 ? ask.choices : marked.length > 0 ? marked : inlineChoices(q)
       open = {
         id,
-        ref: BOARD_ID.exec(body)?.[1] ?? id,
-        quote: shorten(body, 90),
-        question: questionOf(body),
-        choices: inlineChoices(body),
-        isYesNo: isYesNo(body),
+        ref: BOARD_ID.exec(q)?.[1] ?? id,
+        quote: shorten(q, 90),
+        question: questionOf(q).replace(MARK, ''),
+        choices,
+        isYesNo: isYesNo(q),
+        ...(ask.recommends === 'no' ? { recommends: 'no' as const } : {}),
         isNumbered: numbered !== null,
+        body: q,
       }
       // Its choices are in the question itself: nothing below belongs to it.
       if (open.choices.length > 0) close()

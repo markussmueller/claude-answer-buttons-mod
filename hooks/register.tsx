@@ -58,15 +58,15 @@ function picksFor(point: Point): Pick[] {
   if (point.choices.length > 0) {
     return point.choices.map(c => ({
       key: c.label,
-      label: `${c.label} · ${buttonText(c.text)}`,
+      label: c.text === c.label ? c.label : `${c.label} · ${buttonText(c.text)}`,
       answer: `${c.label} (${c.text})`,
       isMain: c.isRecommended === true,
     }))
   }
   if (!point.isYesNo) return []
   return [
-    { key: 'yes', label: 'Yes', answer: 'yes', isMain: true },
-    { key: 'no', label: 'No', answer: 'no' },
+    { key: 'yes', label: 'Yes', answer: 'yes', isMain: point.recommends !== 'no' },
+    { key: 'no', label: 'No', answer: 'no', isMain: point.recommends === 'no' },
   ]
 }
 
@@ -93,7 +93,8 @@ const ASKING = [
   '("A. Mountain at dawn", "B. Team photo") and mark the one you recommend with "(recommended)".',
   'Open each option with a short label of at most 40 characters that stands alone as the answer,',
   'then a colon and what it changes ("A. Yes, and delete: about 123 GB gone"): the button shows',
-  'only the label, and a longer label is cut.',
+  'only the label, and a longer label is cut. An either/or ("Send it as is, or change it first?") also',
+  'gets one button per side, so keep each side short.',
   'Each closed question then gets Yes and No, or one button per option, plus Reply (an open question',
   'without options gets no buttons; questions in a quote or table never do), and the buttons stay',
   'under the reply, so the user can answer several questions at their own pace.',

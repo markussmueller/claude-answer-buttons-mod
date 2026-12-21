@@ -34,9 +34,13 @@ In detail:
 - a question on its own bold line: `**Shall I send Lena the draft?**`
 - options on the lines below: `A. Mountain at dawn`, `**B** Team photo`, `- C: later`, or `1.` `2.` `3.` under a question without a number of its own
 - options in one line: `Which name: 1 acme-live, 2 acme-collab?` or, on the next line, `A: Send it · B: Wait`
+- an either/or: `**Send it as is, or change it first?**` gets one button per side, and so does a short list after a colon: `**Which one: D2 or D1?**`
+- options marked in the question: `**Send it now (A, recommended), or wait (B)?**`
+- options or a recommendation right after the "?": `**Apply?** 1 yes, 2 no` or `**Raise the limit?** (recommended: no)`
+- a bold label on the reply's last line: `**Your call:** merge it now?`, and a plain last line that spells out its options: `Release it? A: yes, B: not yet.`
 - a ticket id in the question (`WEB-212`) goes out with the answer, so Claude knows which ticket you mean
 
-A line that goes on after its "?" asks nothing: `**Do you get e-mails?** Yes, at the main address.` is a lead-in Claude answers right there, so it gets no row. A reason for a real question goes on the line below it.
+Any other line that goes on after its "?" asks nothing: `**Do you get e-mails?** Yes, at the main address.` is a lead-in Claude answers right there, so it gets no row. A reason for a real question goes on the line below it.
 
 Open questions (*which*, *what*, *how* … and *this or that?*) get no Yes and No; without written options they get no row at all, since you answer them by typing. Quotes, code blocks and tables are left alone: they hold drafts and material for someone else. English and German questions are both understood.
 

@@ -562,3 +562,83 @@ test('neighbours: a reason below asks, headings, quotes, tables and code never d
   expect(findPoints('| 1. Merge it? | yes |')).toEqual([])
   expect(findPoints('```\n**Shall I send it?**\n```')).toEqual([])
 })
+
+// 21 Dec 2026: an audit of a few thousand real replies found hundreds that
+// asked something and drew no row. The four shapes below covered most
+// of them; each case is a real line from those replies.
+const row = (text: string) =>
+  findPoints(text).map(p => [p.question, p.choices.map(c => `${c.label}${c.isRecommended === true ? '*' : ''} ${c.text}`)])
+
+test('an either/or gets one button per side', () => {
+  expect(row('**Send it as is (ABC-1832), or change it first?**')).toEqual([
+    ['Send it as is (ABC-1832), or change it first?', ['A Send it as is', 'B Change it first']],
+  ])
+  expect(row('**Should this go to Dana with the hexagon picture, or should I change the wording first (XY-1855)?**')[0]?.[1]).toEqual([
+    'A Go to Dana with the hexagon picture',
+    'B Change the wording first',
+  ])
+  // A short list after a colon, open question or not.
+  expect(row('**Which one do we build: D2 or D1?**')[0]?.[1]).toEqual(['A D2', 'B D1'])
+  expect(row('**Where shall we start: Billing, Home, or something you\'ve already noticed?**')[0]?.[1]).toEqual([
+    'A Billing',
+    'B Home',
+    "C Something you've already noticed",
+  ])
+  expect(row('**Should I move the tests to the new server now (yes, or keep the old one)?**')[0]?.[1]).toEqual(['A Yes', 'B Keep the old one'])
+  // Open questions without a list stay typed; a numbered list of points for
+  // someone else stays text (a report for someone else).
+  expect(findPoints('**Which page shall we tackle next?**')).toEqual([])
+  expect(findPoints('**What should we polish first: the list, or the panel next to it, which?**').length).toBeLessThan(2)
+})
+
+test('choices marked inside the question name its buttons', () => {
+  expect(row('**Should I send this follow-up to Dana now (A), or are you sending it yourself (B)?**')[0]?.[1]).toEqual([
+    'A Send this follow-up to Dana now',
+    'B Are you sending it yourself',
+  ])
+  expect(row('**Should Enter open the record\'s own page (A, recommended) or a side panel (B)?**')[0]?.[1]).toEqual([
+    "A* Should Enter open the record's own page",
+    'B A side panel',
+  ])
+})
+
+test('choices or a recommendation after the "?" make it a question, anything else a lead-in', () => {
+  expect(row('**Apply?** 1 = apply the four hunks above, 2 = apply them and also narrow the rule.')).toEqual([
+    ['Apply?', ['1 apply the four hunks above', '2 apply them and also narrow the rule']],
+  ])
+  expect(row('**Should I have the switch built?** 1 yes, 2 no. My recommendation is yes.')[0]?.[1]).toEqual(['1 yes', '2 no'])
+  expect(row('**Shall I switch off the guest network? A yes (recommended if you never use it), B no, leave it**')[0]?.[1]).toEqual([
+    'A* yes',
+    'B no, leave it',
+  ])
+  const rec = findPoints('**Raise the budget to 6 %?** (recommended: no)')
+  expect(rec.map(p => [p.isYesNo, p.recommends])).toEqual([[true, 'no']])
+  expect(row('**Still open: the test run?** A, my recommendation: yes, in the scratch company. B, no.')[0]?.[1]).toEqual([
+    'A* yes, in the scratch company',
+    'B no',
+  ])
+  // Still a lead-in: no choices after the "?".
+  expect(findPoints('**Easy to fix?** Probably yes. The worker is checking where that icon is set.')).toEqual([])
+})
+
+test('bulleted bold questions, a bold label on the last line, and a plain last line with choices', () => {
+  expect(row('- **Which name: A `setup-doctor`, B `system-setup`?**')[0]?.[1]).toEqual(['A setup-doctor', 'B system-setup'])
+  expect(findPoints('Done.\n\n**Read:** should it show only what the row doesn\'t already show?').map(p => p.isYesNo)).toEqual([true])
+  // Not mid-report, and not as a bullet.
+  expect(findPoints('**Risk:** does this change widen it?\n\nThe rest is done.')).toEqual([])
+  expect(findPoints('- **Restarted bank import:** does it still run to the end?')).toEqual([])
+  expect(row('Done.\n\nRelease it to the live site (ABC-1715)? A: yes, live after one Codex review (recommended). B: not yet.')[0]?.[1]).toEqual([
+    'A* yes, live after one Codex review',
+    'B not yet',
+  ])
+  // A bare closing question on a plain line is the app's, not ours.
+  expect(findPoints('Done.\n\nMerge PR 12 into main?')).toEqual([])
+})
+
+test('long choices: an aside in brackets goes, a version code stays', () => {
+  expect(buttonText('Sidebar (my pick, the most familiar from Linear and Notion)')).toBe('Sidebar')
+  expect(buttonText('A1: the amount slides left and the cancel button takes its place')).toBe('A1: the amount slides left and the…')
+  expect(buttonText('Move both cards to the other account for good and close the old one')).toBe(
+    'Move both cards to the other account…',
+  )
+})

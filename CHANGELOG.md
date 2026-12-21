@@ -2,6 +2,19 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org).
 
+## 1.5.0, 2026-12-21
+
+- Questions in the shapes chats actually write now get their buttons:
+  - an either/or ("Send it as is, or change it first?"), with one button per side, also a short list after a colon ("Which one: D2 or D1?");
+  - choices marked in the question ("… now (A), or … (B)?");
+  - choices or "(recommended: yes)" right after the "?" ("**Apply?** 1 yes, 2 no");
+  - a bold question in a bullet;
+  - a bold label on the reply's last line;
+  - a plain last line that spells out its choices.
+- Text after the "?" that is no list of choices is still a lead-in, and a bare plain closing question still draws nothing.
+- A long choice drops its bracketed aside before it is cut ("Sidebar (my pick, …)" shows "Sidebar"), and a version code before a colon stays ("A1: the amount slides…").
+- "(recommended: no)" makes No the main button.
+
 ## 1.4.1, 2026-12-11
 
 - A question answered on its own line, like `**Do you get e-mails?** Yes, …`, draws no buttons. A line asks only when it ends with its "?".
