@@ -650,3 +650,54 @@ test('long choices: an aside in brackets goes, a version code stays', () => {
     'Move both cards to the other account…',
   )
 })
+
+test('a bold question or label that goes on, with lettered options under it, asks', () => {
+  const repair = findPoints(
+    [
+      "**Waiting on you: ABC-2675, should our own payment repairs be free for the client?** It's the last undecided line on that invoice.",
+      '',
+      '- **A. Yes, make it free (my pick):** these were faults in our own app.',
+      '',
+      '- **B. No, charge it:** the client pays the full amount.',
+    ].join('\n'),
+  )
+  expect(repair.map(p => p.ref)).toEqual(['ABC-2675'])
+  expect(repair[0]?.choices).toEqual([
+    { label: 'A', text: 'Yes, make it free: these were faults in our own app', isRecommended: true },
+    { label: 'B', text: 'No, charge it: the client pays the full amount' },
+  ])
+
+  const approval = findPoints(
+    [
+      '**Should an approval of a protected change count only from a chat?** Protected means a change to money.',
+      '',
+      '- **A (my pick):** Yes. A press on that page then only copies your answer.',
+      '',
+      '- **B:** No, keep the page as it is.',
+      '',
+      '- **C:** Keep the click, but with your finger or face each time.',
+      '',
+      'The other two changes are each in their last test file.',
+    ].join('\n'),
+  )
+  expect(approval[0]?.choices.map(c => [c.label, c.isRecommended === true])).toEqual([['A', true], ['B', false], ['C', false]])
+  expect(approval[0]?.choices.map(c => buttonText(c.text))).toEqual(['Yes', 'No, keep the page as it is', 'Keep the click, but with your finger…'])
+
+  const merge = findPoints(
+    [
+      "**One tap for you, not urgent, nothing is stuck: PROJECT-2725.** Shall the merge check read the open pull requests in small groups, so it can't jam again?",
+      '',
+      '- **A (recommended): Yes, merge the fix.** The check then asks in groups of five.',
+      '- **B: No, leave it.** Merges work now, but will stop again when the list grows.',
+      '',
+      '**Tested on the real list, reading only:** the old way failed.',
+    ].join('\n'),
+  )
+  expect(merge.map(p => p.ref)).toEqual(['PROJECT-2725'])
+  expect(merge[0]?.choices.map(c => buttonText(c.text))).toEqual(['Yes, merge the fix', 'No, leave it'])
+  expect(merge[0]?.choices[0]?.isRecommended).toBe(true)
+
+  // Without options under it, a line that goes on stays a lead-in.
+  expect(findPoints('**Do you get e-mails?** By default, no.\n\nA green run proves it.\n\nMore text.')).toEqual([])
+  expect(findPoints('**Risk: ABC-12.** Does it widen the gap?\n\nMore text below.')).toEqual([])
+})

@@ -16,7 +16,9 @@
 //   is no such list stays a lead-in,
 // - or with its choices marked inside the question ("send it now (A), or wait
 //   (B)?"), or as a plain either/or ("Send it as is, or change it first?"),
-// - a bold label leading the reply's last line ("**Your call:** merge it?").
+// - a bold label leading the reply's last line ("**Your call:** merge it?"),
+// - a bold question or bold label that goes on after its "?" or label, with
+//   lettered options A and B right under it.
 // A choice marked "(recommended)" becomes the main button.
 // A ticket id in the question line (ABC-614, XY-742, B-12) becomes the reference
 // the answer carries; else the line's number, else Q1, Q2, ...
@@ -54,6 +56,28 @@ const BOLD_LABEL = /^\s*\*\*([^*?]+?):?\*\*:?\s+(\S.*)$/
 // "A green run proves it." is a sentence, not option A.
 const OPTION =
   /^\s*(?:[-*]\s+)?(?:\*\*([A-H])[.):]?\*\*|`([A-H])`|([A-H])\s?[.):—–-])\s*[.):—–-]?\s*(?:\*\*)?(.+)$/
+// The letter inside the bold with its text or an aside: "**A. Yes, send it
+// (my pick):** tonight", "**A (recommended): Yes.** It then …", "**A (my
+// pick):** Yes". Rewritten to "A. …" so OPTION reads it; the aside stays in
+// the text, where it marks the main button.
+const BOLD_OPTION = /^(\s*(?:[-*]\s+)?)\*\*([A-H])(\s?\([^)]*\))?\s?([.):])\s*/
+function optionOf(line: string): RegExpExecArray | null {
+  return OPTION.exec(line) ?? OPTION.exec(line.replace(BOLD_OPTION, (_m, lead, letter, aside, mark) => `${lead}${letter}${mark} **${aside ?? ''} `))
+}
+
+// Options A and B on their own lines right under line i (one blank line may
+// sit before each): what makes a line that goes on after its "?" a question.
+function optionsBelow(lines: string[], i: number): boolean {
+  let j = i
+  for (const want of ['A', 'B']) {
+    j += 1
+    if ((lines[j] ?? '').trim() === '') j += 1
+    const o = optionOf(lines[j] ?? '')
+    if ((o?.[1] ?? o?.[2] ?? o?.[3]) !== want) return false
+  }
+  return true
+}
+
 // A numbered option line under an unnumbered question: "1. x", "2) y", "3: z".
 const NUMBERED_OPTION = /^\s*(?:[-*]\s+)?(?:\*\*)?([1-9])[.):](?:\*\*)?\s+(.+)$/
 // "(recommended)", "(empfohlen)", "(my pick)", also with a reason after it:
@@ -61,7 +85,7 @@ const NUMBERED_OPTION = /^\s*(?:[-*]\s+)?(?:\*\*)?([1-9])[.):](?:\*\*)?\s+(.+)$/
 const RECOMMENDED = /\s*\((?:recommended|empfohlen|my pick|my recommendation|meine Empfehlung)\b[^)]*\)/i
 // A choice marked inside the question: "(A)", "(B, recommended)".
 const MARK = /\s*\(([A-H])(?:,\s*(recommended|empfohlen|my pick)\b[^)]*)?\)/g
-const BOARD_ID = /(?<![\w-])([A-Z]{1,4}-\d{1,6})\b/
+const BOARD_ID = /(?<![\w-])([A-Z]{1,10}-\d{1,6})\b/
 const FENCE = /^\s*(```|~~~)/
 const OPEN_WORDS =
   /^(?:which|what|when|how|where|who|whom|whose|why|welche[rsnm]?|was|wann|wie|wo|wer|warum|wieso|weshalb)\b/i
@@ -175,7 +199,7 @@ export function eitherOr(text: string): Choice[] {
 function tidy(part: string): string {
   const t = part
     .replace(/^(?:should|shall)\s+(?:I|we|this|it)\s+/i, '')
-    .replace(/\s*\((?:[A-Z]{1,4}-\d{1,6}(?:,\s*)?)+\)/g, '')
+    .replace(/\s*\((?:[A-Z]{1,10}-\d{1,6}(?:,\s*)?)+\)/g, '')
     .replace(/[\s,;:]+$/, '')
     .trim()
   return t.charAt(0).toUpperCase() + t.slice(1)
@@ -280,6 +304,13 @@ export function buttonText(text: string, max = BUTTON_MAX): string {
   // A version code before the colon ("A1: the amount slides left …") keeps
   // the code and shortens the rest.
   if (/^[A-Z]\d{1,2}$/.test(head)) return `${head}: ${buttonText(t.slice(colon + 1), max - head.length - 2)}`
+  // A first sentence that fits and says something: "Yes, merge the fix. The
+  // check then asks …" -> "Yes, merge the fix"; a bare "Yes." or "No." too.
+  const sentence = /[.!]\s+(?=[A-ZÄÖÜ])/.exec(t)
+  const opener = sentence !== null ? t.slice(0, sentence.index) : ''
+  if (opener !== '' && opener.length <= max && (/\s/.test(opener) || opener.length >= 6 || /^(?:yes|no|ja|nein)$/i.test(opener))) {
+    return opener
+  }
   // An aside in brackets or after a dash goes first: "Sidebar (my pick, …)".
   const aside = /\s(?:\(|[–—]\s)/.exec(t)
   if (aside !== null && aside.index >= 6 && aside.index <= max) return t.slice(0, aside.index)
@@ -350,7 +381,7 @@ export function findPoints(markdown: string): Point[] {
       }
       const n = open.choices.length
       const isDigits = n > 0 && /^\d$/.test(open.choices[0]?.label ?? '')
-      const option = isDigits ? null : OPTION.exec(line)
+      const option = isDigits ? null : optionOf(line)
       const label = option?.[1] ?? option?.[2] ?? option?.[3]
       // Options run A, B, C in order; one blank line between them is fine
       // (a loose list), text that is no option ends them.
@@ -373,14 +404,17 @@ export function findPoints(markdown: string): Point[] {
     const led = numbered === null && bold === null ? BOLD_LED.exec(line) : null
     // A bold label asks only on the reply's last line, not bulleted: inside a
     // report "**Risk:** does it widen the gap?" is a point for the reader.
-    const label =
-      numbered === null && bold === null && led === null && i === lastLine && !/^\s*[-*]\s/.test(line)
-        ? BOLD_LABEL.exec(line)
-        : null
+    // Or anywhere, like a bold question that goes on after its "?", when
+    // options A and B stand right under it: "**Send it tonight?** It goes to
+    // …" or "**One tap for you: ABC-12.** Shall it …?" above "- **A. Yes**".
+    const mayLabel = numbered === null && bold === null && led === null && !/^\s*[-*]\s/.test(line)
+    const hasOptions = (led !== null || mayLabel) && optionsBelow(lines, i)
+    const label = mayLabel && (i === lastLine || hasOptions) ? BOLD_LABEL.exec(line) : null
     const body =
       numbered?.[2] ?? bold?.[1] ?? (led !== null ? `${led[1]} ${led[2]}` : undefined) ??
       (label !== null ? `${(label[1] ?? '').replace(/[\s.,;:]+$/, '')}: ${label[2]}` : undefined)
     let ask = body === undefined ? null : askOf(body)
+    if (ask === null && led !== null && hasOptions) ask = askOf(led[1] ?? '')
     // A plain last line asks too ("Merge PR 63 into main?"): the app's own
     // buttons for a closing question vanish with the next reply, these stay,
     // so a missed one can still be answered by scrolling up (21 Dec

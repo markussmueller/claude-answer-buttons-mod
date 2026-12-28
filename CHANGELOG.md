@@ -2,6 +2,13 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org).
 
+## 1.5.2, 2026-12-28
+
+- A bold question that goes on after its "?" ("**Send it tonight?** It goes to …"), or a bold label followed by the question, gets buttons when lettered options A and B stand right under it. Without options it is still a lead-in.
+- Option lines with the letter inside the bold are read: "**A. Yes, send it (my pick):** …", "**A (recommended): Yes.** …", "**A (my pick):** Yes".
+- Ticket ids with longer prefixes ("PROJECT-123") are carried with the answer.
+- A long choice shows its first sentence when that fits ("Yes, merge the fix. The check then …" shows "Yes, merge the fix").
+
 ## 1.5.1, 2026-12-21
 
 - A plain closing question ("Merge PR 12 into main?") gets buttons too. The app's own buttons for a closing question go away once the next reply comes in; these stay, so you can scroll up and answer one you missed.
