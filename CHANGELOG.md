@@ -2,6 +2,10 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org).
 
+## 1.5.3, 2026-12-30
+
+- An open question on the reply's last line ("**Which send time should we use?**") gets buttons from lettered options right above it. One sentence may stand in between when one of the options is marked "(recommended)". Content lists further up, options that belong to an earlier question, quotes, tables, code and numbered lists still draw nothing.
+
 ## 1.5.2, 2026-12-28
 
 - A bold question that goes on after its "?" ("**Send it tonight?** It goes to …"), or a bold label followed by the question, gets buttons when lettered options A and B stand right under it. Without options it is still a lead-in.

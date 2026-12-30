@@ -18,7 +18,9 @@
 //   (B)?"), or as a plain either/or ("Send it as is, or change it first?"),
 // - a bold label leading the reply's last line ("**Your call:** merge it?"),
 // - a bold question or bold label that goes on after its "?" or label, with
-//   lettered options A and B right under it.
+//   lettered options A and B right under it,
+// - an open question on the reply's last line ("**Which timing should we
+//   use?**") with lettered options right above it, see optionsAbove.
 // A choice marked "(recommended)" becomes the main button.
 // A ticket id in the question line (ABC-614, XY-742, B-12) becomes the reference
 // the answer carries; else the line's number, else Q1, Q2, ...
@@ -76,6 +78,44 @@ function optionsBelow(lines: string[], i: number): boolean {
     if ((o?.[1] ?? o?.[2] ?? o?.[3]) !== want) return false
   }
   return true
+}
+
+// The lettered options right above the reply's last line i, A first, for an
+// open question that comes after its choices; [] when there are none. At most
+// one blank line sits between two of them, or before the question. One plain
+// sentence may stand in between, but only below a list with a "(recommended)"
+// choice: that mark says it is a decision, not a list of facts. A list that
+// belongs to a question above it (`taken`, or a line ending in "?") is not
+// this question's, and a sentence that names a letter ("You picked A.") has
+// already answered it.
+function optionsAbove(lines: string[], i: number, taken: Set<number>): Choice[] {
+  // The next line up with text, or -1 past a second blank line or the top.
+  const up = (from: number): number => {
+    const j = (lines[from - 1] ?? '').trim() === '' ? from - 2 : from - 1
+    return (lines[j] ?? '').trim() === '' ? -1 : j
+  }
+  const letterOf = (o: RegExpExecArray | null) => o?.[1] ?? o?.[2] ?? o?.[3]
+  let j = up(i)
+  let hasSentence = false
+  if (j >= 0 && optionOf(lines[j] ?? '') === null) {
+    const between = lines[j] ?? ''
+    if (!/^[\p{L}\d«"„“(]/u.test(between) || /^\d+[.)]/.test(between)) return []
+    if (between.includes('?') || /(?<![\p{L}\d-])[A-H](?![\p{L}\d-])/u.test(between)) return []
+    hasSentence = true
+    j = up(j)
+  }
+  const choices: Choice[] = []
+  let want = letterOf(j < 0 ? null : optionOf(lines[j] ?? ''))
+  while (want !== undefined) {
+    const o = j < 0 || taken.has(j) ? null : optionOf(lines[j] ?? '')
+    if (o === null || letterOf(o) !== want) return []
+    choices.unshift(choice(want, plain(o[4] ?? '')))
+    j = up(j)
+    want = want === 'A' ? undefined : String.fromCharCode(want.charCodeAt(0) - 1)
+  }
+  if (choices.length < 2) return []
+  if (hasSentence && !choices.some(c => c.isRecommended === true)) return []
+  return j >= 0 && /\?$/.test(unquoted(lines[j] ?? '').trim()) ? [] : choices
 }
 
 // A numbered option line under an unnumbered question: "1. x", "2) y", "3: z".
@@ -326,6 +366,8 @@ export function findPoints(markdown: string): Point[] {
   let open: Open | undefined
   let blanks = 0
   let unnumbered = 0
+  // Lines read as the options of a question above them.
+  const taken = new Set<number>()
 
   const close = () => {
     // A row needs something to tap: written choices, or Yes / No for a
@@ -387,6 +429,7 @@ export function findPoints(markdown: string): Point[] {
       // (a loose list), text that is no option ends them.
       if (option !== null && label === String.fromCharCode(65 + n)) {
         open.choices.push(choice(label, plain(option[4] ?? '')))
+        taken.add(i)
         continue
       }
       // Numbered options only under a question without its own number, and
@@ -438,7 +481,11 @@ export function findPoints(markdown: string): Point[] {
         isNumbered: numbered !== null,
         body: q,
       }
-      // Its choices are in the question itself: nothing below belongs to it.
+      // An open question that closes the reply may have its options above it.
+      if (i === lastLine && numbered === null && choices.length === 0 && !open.isYesNo && eitherOr(q).length === 0) {
+        open.choices = optionsAbove(lines, i, taken)
+      }
+      // Its choices are known already: nothing below belongs to it.
       if (open.choices.length > 0) close()
     }
   }

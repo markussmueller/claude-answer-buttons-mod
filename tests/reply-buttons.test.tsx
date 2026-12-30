@@ -701,3 +701,70 @@ test('a bold question or label that goes on, with lettered options under it, ask
   expect(findPoints('**Do you get e-mails?** By default, no.\n\nA green run proves it.\n\nMore text.')).toEqual([])
   expect(findPoints('**Risk: ABC-12.** Does it widen the gap?\n\nMore text below.')).toEqual([])
 })
+
+// A report that lists its choices first and asks only on its last line.
+const ABOVE = [
+  '**Other checks:** two mails bounced this week, and none went out at night.',
+  '',
+  '**Your choices**',
+  '',
+  '- **A (recommended): Evening for all.** This ends the test, and I check on Mondays only. It needs a small settings change, and a wrong pick would cost little.',
+  '',
+  '- **B: Keep testing.** The check stays on Mondays and Thursdays.',
+  '',
+  'The full numbers are in ABC-151 (the newsletter test).',
+  '',
+  '**Which send time should the newsletter use from now on?**',
+].join('\n')
+
+test('an open question on the last line takes the lettered options right above it', async ($, on) => {
+  const points = findPoints(ABOVE)
+  expect(points.map(p => p.question)).toEqual(['Which send time should the newsletter use from now on?'])
+  expect(points[0]?.choices).toEqual([
+    { label: 'A', text: 'Evening for all. This ends the test, and I check on Mondays only. It needs a small settings change, and a wrong pick would cost little', isRecommended: true },
+    { label: 'B', text: 'Keep testing. The check stays on Mondays and Thursdays' },
+  ])
+  expect(points[0]?.choices.map(c => buttonText(c.text))).toEqual(['Evening for all', 'Keep testing'])
+
+  // Directly above, plain or bold question, three options, no mark needed.
+  const direct = findPoints('Two ways to go.\n\nA. Send it now\nB. Wait for Monday\nC. Drop it\n\nWhich one do you want?\n')
+  expect(direct.map(p => p.choices.map(c => c.text))).toEqual([['Send it now', 'Wait for Monday', 'Drop it']])
+
+  // The row is drawn, and a tap sends the choice.
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  const ui = await $.ui.mount({ ...MESSAGE, requestId: 'msg-above', surface: 'desktop', props: { text: ABOVE, isFirstOfReply: true } })
+  expect(await ui.find({ key: 'msg-above#Q1:B' })).toBeDefined()
+  await ui.press({ key: 'msg-above#Q1:A' })
+  expect(sent).toEqual(['«Which send time should the newsletter use from now on?»: A (Evening for all. This ends the test, and I check on Mondays only. It needs a small settings change, and a wrong pick would cost little)'])
+  await ui.unmount()
+})
+
+test('neighbours of options above the last line get no row from them', () => {
+  const none = (...lines: string[]) => expect(findPoints(lines.join('\n'))).toEqual([])
+  const ask = '**Which one do you want?**'
+  // A content list further up: other text, a heading or a gap in between.
+  none('A. The cache was stale', 'B. The key had expired', '', 'Both are fixed.', '', '**What should I look at next?**')
+  none('A. One (recommended)', 'B. Two', '', 'Some text.', '', 'More text.', '', ask)
+  none('A. One (recommended)', 'B. Two', '', '## Next', '', ask)
+  none('A. One', 'B. Two', '', '', ask)
+  // Quotes, tables, code; numbers instead of letters; a list not from A, or A alone.
+  none('> A. One', '> B. Two', '', ask)
+  none('| A. One |', '| B. Two |', '', ask)
+  none('```', 'A. One', 'B. Two', '```', '', ask)
+  none('1. One', '2. Two', '', ask)
+  none('B. Two', 'C. Three', '', ask)
+  none('A. One', '', ask)
+  none('A. One', 'C. Three', '', ask)
+  // Answered already, or the options of a question above them.
+  none('A. One (recommended)', 'B. Two', '', 'You picked B yesterday.', '', '**What should the headline say?**')
+  none('Which kit?', 'A. One', 'B. Two', '', '**When should we meet?**')
+  const earlier = findPoints('**Which kit?**\nA. One\nB. Two\n\n**When should we meet?**')
+  expect(earlier.map(p => [p.question, p.choices.length])).toEqual([['Which kit?', 2]])
+  // Only the last line reads upward, and a closed question keeps Yes and No.
+  none('A. One', 'B. Two', '', ask, '', 'The rest is done.')
+  expect(findPoints('A. One\nB. Two\n\nShall I start with A?').map(p => [p.isYesNo, p.choices.length])).toEqual([[true, 0]])
+})
